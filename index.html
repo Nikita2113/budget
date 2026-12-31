@@ -288,6 +288,7 @@ function tplBar(){
 }
 function saveTpl(){
   var f=document.querySelector("#ftx");if(!f)return;
+  if(txType==="tr"){alert("Для переводов шаблоны не нужны: перевод вносится одним нажатием на «Добавить».");return}
   var type=txType,amt=parseFloat(f.elements.a.value)||0,cat=type==="exp"?f.elements.c.value:"",note=f.elements.n.value.trim();
   if(cat==="__new"){alert("Сначала выберите существующую категорию или создайте её на вкладке «Лимиты».");return}
   var c=S.cats.filter(function(x){return x.id===cat})[0],name=note||(type==="inc"?"Доход":(c?c.name:"Расход"));
@@ -309,8 +310,8 @@ function useTpl(id){
 function render(){
   var p=month.split("-");$("#mlabel").textContent=MN[+p[1]-1]+" "+p[0];
   var tx=mtx(),inc=0,exp=0;
-  tx.forEach(function(t){t.type==="inc"?inc+=t.amt:exp+=t.amt});
-  var carry=S.tx.filter(function(t){return t.date.slice(0,7)<month}).reduce(function(a,t){return a+(t.type==="inc"?t.amt:-t.amt)},0);
+  tx.forEach(function(t){if(t.type==="inc")inc+=t.amt;else if(t.type==="exp")exp+=t.amt});
+  var carry=S.tx.filter(function(t){return t.date.slice(0,7)<month}).reduce(function(a,t){return a+sgn(t)},0);
   var bal=carry+inc-exp;
   renderWarn();
   $("#carry").textContent=carry!==0?"В остаток входит перенос с прошлых месяцев: "+(carry>0?"+":"−")+eur.format(Math.abs(carry)):"";
@@ -319,7 +320,8 @@ function render(){
   $("#view").innerHTML=tab==="limits"?vLimits(tx):tab==="tx"?vTx(tx):tab==="shop"?vShop():vGoals();
 }
 function avg3(){var p=month.split("-"),vals=[];for(var k=1;k<=3;k++){var d=new Date(+p[0],+p[1]-1-k,1),key=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"),sum=S.tx.filter(function(t){return t.type==="inc"&&t.date.slice(0,7)===key}).reduce(function(a,t){return a+t.amt},0);if(sum>0)vals.push(sum)}return vals.length?Math.round(vals.reduce(function(a,x){return a+x},0)/vals.length):0}
-function carryOf(){return S.tx.filter(function(t){return t.date.slice(0,7)<month}).reduce(function(a,t){return a+(t.type==="inc"?t.amt:-t.amt)},0)}
+function sgn(t){return t.type==="inc"?t.amt:t.type==="exp"?-t.amt:0}
+function carryOf(){return S.tx.filter(function(t){return t.date.slice(0,7)<month}).reduce(function(a,t){return a+sgn(t)},0)}
 function planInfo(tx){
   var total=S.cats.reduce(function(a,c){return a+(c.limit||0)},0),pl=S.meta.filter(function(x){return x.id==="plan"})[0]||{},plan=pl.v||0,res=pl.res||0,mode=pl.mode||(plan>0?"manual":"actual");
   var inc=tx.filter(function(t){return t.type==="inc"}).reduce(function(a,t){return a+t.amt},0),avg=avg3();
@@ -385,7 +387,8 @@ function vTx(tx){
   var pf=ed||pre;
   var who=(ed&&ed.who)||S.me||PEOPLE[0];
   var opts=S.cats.map(function(c){return '<option value="'+c.id+'"'+(pf&&pf.cat===c.id?" selected":"")+'>'+(c.emo?c.emo+" ":"")+esc(c.name)+'</option>'}).join("");
-  var h=tplBar()+'<div class="card">'+(ed?'<div class="name" style="margin-bottom:8px">Редактирование операции</div>':'')+'<form id="ftx"><div class="seg"><button type="button" data-ty="exp" class="'+(txType==="exp"?"on":"")+'">Расход</button><button type="button" data-ty="inc" class="'+(txType==="inc"?"on":"")+'">Доход</button></div>'
+  var h=tplBar()+'<div class="card">'+(ed?'<div class="name" style="margin-bottom:8px">Редактирование операции</div>':'')+'<form id="ftx"><div class="seg"><button type="button" data-ty="exp" class="'+(txType==="exp"?"on":"")+'">Расход</button><button type="button" data-ty="inc" class="'+(txType==="inc"?"on":"")+'">Доход</button><button type="button" data-ty="tr" class="'+(txType==="tr"?"on":"")+'">Перевод</button></div>'
+   +(txType==="tr"?'<div class="note" style="flex:1 1 100%">Выберите, кто переводит: деньги уйдут от него ко второму. Перевод не считается ни доходом, ни расходом и не влияет на лимиты.</div>':'')
    +'<div class="seg">'+PEOPLE.map(function(n){return '<button type="button" data-who="'+n+'" class="'+(n===who?"on":"")+'">'+n+'</button>'}).join("")+'</div><input type="hidden" name="w" value="'+esc(who)+'">'
    +'<input name="a" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Сумма, ₽" value="'+(ed?ed.amt:"")+'" required>'
    +(txType==="exp"?'<select name="c" aria-label="Категория">'+opts+'<option value="__new">＋ Новая категория…</option></select><input name="nc" placeholder="Название новой категории" style="display:'+(S.cats.length?'none':'')+'">':'')
@@ -393,37 +396,47 @@ function vTx(tx){
    +'<button class="pri" style="flex:1 1 100%">'+(ed?"Сохранить":"Добавить")+'</button>'+(ed?'<button type="button" data-edit-cancel="1" style="flex:1 1 100%">Отмена</button>':'')+(!ed?'<button type="button" data-tpl-save="1" style="flex:1 1 100%">★ Сохранить как шаблон</button>':'')+'</form></div>';
   var ppl=PEOPLE.slice();if(S.tx.some(function(t){return !t.who&&t.date.slice(0,7)<=month}))ppl.push("");
   if(S.tx.length)h+='<div class="card"><div class="note" style="margin-bottom:4px">Кто сколько внёс и сколько осталось денег</div>'+ppl.map(function(n){
-    var i=0,e=0,cr=0;
-    S.tx.forEach(function(t){if((t.who||"")!==n)return;var d=t.date.slice(0,7);if(d<month)cr+=t.type==="inc"?t.amt:-t.amt;else if(d===month){t.type==="inc"?i+=t.amt:e+=t.amt}});
-    var left=cr+i-e;
-    return '<div style="padding:7px 0;border-top:1px solid var(--line)"><div class="row"><span class="name">'+(n||"Не указано")+'</span><span>осталось <b style="color:'+(left<0?"var(--bad)":"inherit")+'">'+eur.format(left)+'</b></span></div><div class="note">доход <b class="inc">'+eur.format(i)+'</b> · расход <b class="exp">'+eur.format(e)+'</b>'+(cr?' · перенос '+(cr>0?"+":"−")+eur.format(Math.abs(cr)):'')+'</div></div>'}).join("")+'</div>';
+    var i=0,e=0,cr=0,tn=0;
+    S.tx.forEach(function(t){
+      var d=t.date.slice(0,7);if(d>month)return;
+      var v=0,k="";
+      if(t.type==="tr"){if(t.who===n)v=-t.amt;else if(t.to===n)v=t.amt;else return;k="t"}
+      else{if((t.who||"")!==n)return;if(t.type==="inc"){v=t.amt;k="i"}else{v=-t.amt;k="e"}}
+      if(d<month)cr+=v;else if(k==="i")i+=t.amt;else if(k==="e")e+=t.amt;else tn+=v;
+    });
+    var left=cr+i-e+tn;
+    return '<div style="padding:7px 0;border-top:1px solid var(--line)"><div class="row"><span class="name">'+(n||"Не указано")+'</span><span>осталось <b style="color:'+(left<0?"var(--bad)":"inherit")+'">'+eur.format(left)+'</b></span></div><div class="note">доход <b class="inc">'+eur.format(i)+'</b> · расход <b class="exp">'+eur.format(e)+'</b>'+(tn?' · переводы '+(tn>0?"+":"−")+eur.format(Math.abs(tn)):'')+(cr?' · перенос '+(cr>0?"+":"−")+eur.format(Math.abs(cr)):'')+'</div></div>'}).join("")+'</div>';
   if(!tx.length)return h+'<div class="empty">В этом месяце операций нет. Добавьте первую выше.</div>';
   return h+filterBar()+'<div id="hist">'+histHTML(tx)+'</div>';
 }
 var fType="",fWho="",fCat="",fQ="";
-function catLabel(t){var c=S.cats.filter(function(x){return x.id===t.cat})[0];return t.type==="inc"?"Доход":(c?(c.emo?c.emo+" ":"")+c.name:"Без категории")}
+function catLabel(t){var c=S.cats.filter(function(x){return x.id===t.cat})[0];return t.type==="inc"?"Доход":t.type==="tr"?"Перевод":(c?(c.emo?c.emo+" ":"")+c.name:"Без категории")}
 function dayLabel(d){var dt=new Date(d+"T00:00:00"),t0=new Date(today+"T00:00:00"),diff=Math.round((t0-dt)/864e5);return(diff===0?"Сегодня · ":diff===1?"Вчера · ":"")+dt.toLocaleDateString("ru-RU",{day:"numeric",month:"long",weekday:"short"})}
-function rowHTML(t){var label=catLabel(t);return '<div class="tx"><div class="m"><div>'+esc(t.note||label)+'</div><div class="note">'+(t.who?esc(t.who)+' · ':'')+esc(label)+'</div></div><span class="amt '+(t.type==="inc"?"inc":"exp")+'">'+(t.type==="inc"?"+":"−")+eur.format(t.amt)+'</span><button class="ghost" data-edit-tx="'+t.id+'" aria-label="Изменить операцию">✎</button><button class="ghost" data-del-tx="'+t.id+'" aria-label="Удалить операцию">✕</button></div>'}
+function rowHTML(t){
+  var tr=t.type==="tr",label=catLabel(t);
+  var sub=tr?esc(t.who||"?")+" → "+esc(t.to||"?")+" · Перевод":(t.who?esc(t.who)+" · ":"")+esc(label);
+  return '<div class="tx"><div class="m"><div>'+esc(t.note||label)+'</div><div class="note">'+sub+'</div></div><span class="amt '+(tr?"":(t.type==="inc"?"inc":"exp"))+'">'+(tr?"⇄ ":(t.type==="inc"?"+":"−"))+eur.format(t.amt)+'</span><button class="ghost" data-edit-tx="'+t.id+'" aria-label="Изменить операцию">✎</button><button class="ghost" data-del-tx="'+t.id+'" aria-label="Удалить операцию">✕</button></div>'
+}
 function matches(t){
   if(fType&&t.type!==fType)return false;
-  if(fWho==="__none"){if(t.who)return false}else if(fWho&&t.who!==fWho)return false;
+  if(fWho==="__none"){if(t.type==="tr"||t.who)return false}else if(fWho&&t.who!==fWho&&!(t.type==="tr"&&t.to===fWho))return false;
   if(fCat){var has=S.cats.some(function(c){return c.id===t.cat});if(fCat==="__none"){if(t.type!=="exp"||has)return false}else if(t.cat!==fCat)return false}
   var q=fQ.trim().toLowerCase();if(q&&((t.note||"")+" "+catLabel(t)).toLowerCase().indexOf(q)<0)return false;
   return true;
 }
 function filterBar(){
   var chip=function(v,t){return '<button type="button" data-ft="'+v+'" class="'+(fType===v?"on":"")+'">'+t+'</button>'};
-  return '<div class="card"><div class="chips" style="margin-bottom:8px">'+chip("","Все")+chip("exp","Расходы")+chip("inc","Доходы")+'</div><div class="fl"><select id="fwho" aria-label="Кто внёс"><option value="">Все люди</option>'+PEOPLE.map(function(n){return '<option'+(fWho===n?" selected":"")+'>'+n+'</option>'}).join("")+'<option value="__none"'+(fWho==="__none"?" selected":"")+'>Не указано</option></select><select id="fcat" aria-label="Категория"><option value="">Все категории</option>'+S.cats.map(function(c){return '<option value="'+c.id+'"'+(fCat===c.id?" selected":"")+'>'+(c.emo?c.emo+" ":"")+esc(c.name)+'</option>'}).join("")+'<option value="__none"'+(fCat==="__none"?" selected":"")+'>Без категории</option></select></div><input id="fq" placeholder="Поиск по заметке или категории" value="'+esc(fQ)+'" style="width:100%;margin-top:8px"></div>';
+  return '<div class="card"><div class="chips" style="margin-bottom:8px">'+chip("","Все")+chip("exp","Расходы")+chip("inc","Доходы")+chip("tr","Переводы")+'</div><div class="fl"><select id="fwho" aria-label="Кто внёс"><option value="">Все люди</option>'+PEOPLE.map(function(n){return '<option'+(fWho===n?" selected":"")+'>'+n+'</option>'}).join("")+'<option value="__none"'+(fWho==="__none"?" selected":"")+'>Не указано</option></select><select id="fcat" aria-label="Категория"><option value="">Все категории</option>'+S.cats.map(function(c){return '<option value="'+c.id+'"'+(fCat===c.id?" selected":"")+'>'+(c.emo?c.emo+" ":"")+esc(c.name)+'</option>'}).join("")+'<option value="__none"'+(fCat==="__none"?" selected":"")+'>Без категории</option></select></div><input id="fq" placeholder="Поиск по заметке или категории" value="'+esc(fQ)+'" style="width:100%;margin-top:8px"></div>';
 }
 function histHTML(tx){
   var list=tx.map(function(t,i){return{t:t,i:i}}).filter(function(x){return matches(x.t)}).sort(function(a,b){return b.t.date.localeCompare(a.t.date)||b.i-a.i}).map(function(x){return x.t});
   var active=fType||fWho||fCat||fQ.trim(),h="",sE=0,sI=0;
-  list.forEach(function(t){t.type==="inc"?sI+=t.amt:sE+=t.amt});
+  list.forEach(function(t){if(t.type==="inc")sI+=t.amt;else if(t.type==="exp")sE+=t.amt});
   if(active)h+='<div class="row" style="margin:0 4px 8px"><span class="note">Найдено: '+list.length+' · расходы <b class="exp">'+eur.format(sE)+'</b> · доходы <b class="inc">'+eur.format(sI)+'</b></span><button class="ghost" data-fclear="1">Сбросить</button></div>';
   if(!list.length)return h+'<div class="empty">Ничего не найдено.</div>';
   var cur="";
   list.forEach(function(t){
-    if(t.date!==cur){if(cur)h+='</div>';cur=t.date;var de=0,di=0;list.forEach(function(x){if(x.date===cur){x.type==="inc"?di+=x.amt:de+=x.amt}});
+    if(t.date!==cur){if(cur)h+='</div>';cur=t.date;var de=0,di=0;list.forEach(function(x){if(x.date===cur){if(x.type==="inc")di+=x.amt;else if(x.type==="exp")de+=x.amt}});
       h+='<div class="card"><div class="dh"><span>'+dayLabel(cur)+'</span><span class="note">'+(de?"−"+eur.format(de):"")+(de&&di?" · ":"")+(di?"+"+eur.format(di):"")+'</span></div>'}
     h+=rowHTML(t);
   });
@@ -509,11 +522,12 @@ document.addEventListener("submit",function(e){
   if(f.id==="fcat"){S.cats.push({id:uid(),name:v("n").trim(),limit:parseFloat(v("l"))||0,emo:v("e").trim()})}
   else if(f.id==="ftx"){var cid=v("c");if(txType==="exp"&&cid==="__new"){var nm=v("nc").trim()||"Новая категория",ex=S.cats.filter(function(c){return c.name.toLowerCase()===nm.toLowerCase()})[0];if(ex){cid=ex.id}else{cid=uid();S.cats.push({id:cid,name:nm,limit:0})}}
     var rec={type:txType,amt:parseFloat(v("a")),cat:txType==="exp"?cid:"",date:v("d"),note:v("n").trim(),who:v("w")};
+    if(txType==="tr")rec.to=PEOPLE.filter(function(n){return n!==rec.who})[0];
     var ex2=editId?S.tx.filter(function(x){return x.id===editId})[0]:null;
     var oldc=ex2?Object.assign({},ex2):null;
-    if(ex2){Object.assign(ex2,rec)}else{rec.id=uid();S.tx.push(rec)}
+    if(ex2){Object.assign(ex2,rec);if(txType!=="tr")delete ex2.to}else{rec.id=uid();S.tx.push(rec)}
     editId="";pre=null;S.me=v("w");
-    if(oldc)toast("Операция изменена",function(){var x=S.tx.filter(function(y){return y.id===oldc.id})[0];if(x){Object.assign(x,oldc);save();render()}});
+    if(oldc)toast("Операция изменена",function(){var x=S.tx.filter(function(y){return y.id===oldc.id})[0];if(x){Object.assign(x,oldc);if(oldc.to===undefined)delete x.to;save();render()}});
     if(v("d").slice(0,7)!==month)month=v("d").slice(0,7)}
   else if(f.id==="fshop"){var nm2=v("n").trim();if(nm2)S.shop.push({id:uid(),name:nm2,done:false})}
   else if(f.id==="fgl"){S.goals.push({id:uid(),name:v("n").trim(),target:parseFloat(v("t")),saved:0})}
